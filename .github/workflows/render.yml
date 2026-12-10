@@ -1,0 +1,47 @@
+name: render
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'release com o filme trancado', required: true }
+      partes: { description: 'lista JSON das partes', required: true }
+      n: { description: 'total de partes', required: true }
+      fps: { description: 'quadros por segundo', required: true }
+      size: { description: 'LxA', required: true }
+      lemo: { description: 'commit do lemo-opuscar', required: true }
+permissions:
+  contents: read
+jobs:
+  parte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        i: ${{ fromJSON(inputs.partes) }}
+    env:
+      CHAVE: ${{ secrets.CHAVE }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: lemo na mesma versão do PC
+        run: |
+          git clone -q https://github.com/lemomo-ai/lemo-opuscar.git lemo
+          git -C lemo checkout -q ${{ inputs.lemo }}
+          cd lemo && npm ci --no-audit --no-fund --silent
+          npx playwright-core install --with-deps chromium-headless-shell
+          sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: abrir o filme trancado
+        run: |
+          gh release download ${{ inputs.tag }} -R ${{ github.repository }} -p filme.bin
+          node cofre.mjs abrir filme.bin filme.tar filme
+          mkdir -p lemo/films/emaki && tar -xf filme.tar -C lemo/films/emaki
+          rm -f filme.bin filme.tar
+      - name: desenhar a parte
+        run: |
+          cp parte.mjs lemo/
+          cd lemo && node parte.mjs films/emaki ${{ matrix.i }} ${{ inputs.n }} ${{ inputs.fps }} ${{ inputs.size }} ../seg.mp4
+          cd .. && node cofre.mjs trancar seg.mp4 seg_${{ matrix.i }}.bin seg_${{ matrix.i }} && rm -f seg.mp4
+      - uses: actions/upload-artifact@v4
+        with: { name: 'seg-${{ matrix.i }}', path: 'seg_${{ matrix.i }}.bin', retention-days: 1, compression-level: 0 }
